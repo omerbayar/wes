@@ -66,10 +66,37 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.cursor < len(m.entries)-1 {
 				m.cursor++
 			}
+		case "enter", "right", "l":
+			if m.cursor < len(m.entries) && m.entries[m.cursor].IsDir {
+				m.open(filepath.Join(m.path, m.entries[m.cursor].Name), "")
+			}
+		case "backspace", "left", "h":
+			if parent := filepath.Dir(m.path); parent != m.path {
+				m.open(parent, filepath.Base(m.path))
+			}
 		}
 	}
 	m.clampOffset()
 	return m, nil
+}
+
+// open switches the view to dir. If dir can't be read, the current listing
+// stays and the error is shown in the footer. When selectName is found in the
+// new listing, the cursor is placed on it (used when going up a level).
+func (m *model) open(dir, selectName string) {
+	entries, err := core.ListDir(dir)
+	if err != nil {
+		m.err = err
+		return
+	}
+	m.path, m.entries, m.err = dir, entries, nil
+	m.cursor, m.offset = 0, 0
+	for i, e := range entries {
+		if e.Name == selectName {
+			m.cursor = i
+			break
+		}
+	}
 }
 
 // visibleRows is how many entries fit on screen.
@@ -97,9 +124,7 @@ func (m model) View() tea.View {
 	b.WriteString(pathStyle.Render(m.path) + "\n\n")
 
 	switch {
-	case m.err != nil:
-		b.WriteString(errStyle.Render("error: "+m.err.Error()) + "\n")
-	case len(m.entries) == 0:
+	case len(m.entries) == 0 && m.err == nil:
 		b.WriteString(helpStyle.Render("(empty directory)") + "\n")
 	default:
 		end := min(len(m.entries), m.offset+m.visibleRows())
@@ -120,7 +145,12 @@ func (m model) View() tea.View {
 		}
 	}
 
-	b.WriteString("\n" + helpStyle.Render("↑/↓: move • q: quit"))
+	b.WriteString("\n")
+	if m.err != nil {
+		b.WriteString(errStyle.Render("error: " + m.err.Error()))
+	} else {
+		b.WriteString(helpStyle.Render("↑/↓: move • →/enter: open • ←/backspace: up • q: quit"))
+	}
 
 	v := tea.NewView(b.String())
 	v.AltScreen = true
